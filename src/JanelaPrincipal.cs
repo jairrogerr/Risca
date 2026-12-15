@@ -23,6 +23,7 @@ namespace Risca
         const string IconeCalendario = "M 1.5,3.5 H 12.5 V 12.5 H 1.5 Z M 1.5,6.5 H 12.5 M 4.5,1.5 V 4.5 M 9.5,1.5 V 4.5";
         const string IconeSetaEsquerda = "M 4,0 L 0,4 L 4,8";
         const string IconeSetaDireita = "M 0,0 L 4,4 L 0,8";
+        const string IconeRepetir = "M 12,7 A 5,5 0 1 1 10.5,3.5 M 7.8,3.5 H 10.5 V 0.8";
 
         readonly IBrush corTexto = Tema.Texto;
         readonly IBrush corSuave = Tema.TextoSuave;
@@ -40,6 +41,7 @@ namespace Risca
         TextBlock dicaTexto;
 
         Button botaoPrazo;
+        Path iconePrazo;
         TextBlock rotuloPrazo;
         Popup popupPrazo;
         DateTime? prazoEscolhido;
@@ -48,10 +50,19 @@ namespace Risca
         TextBlock tituloMes;
         UniformGrid gradeDias;
 
+        // Dias da semana marcados no seletor de repetição (índice 0 = domingo).
+        readonly bool[] diasEscolhidos = new bool[7];
+        Button botaoTodoDia;
+        Button botaoDiasUteis;
+        readonly Button[] botoesDiaDaSemana = new Button[7];
+
         StackPanel listaPendentes;
         StackPanel listaRiscadas;
         ToggleButton alternadorRiscadas;
         Control areaRiscadas;
+        StackPanel listaRepetem;
+        ToggleButton alternadorRepetem;
+        Control areaRepetem;
 
         public JanelaPrincipal()
         {
@@ -216,34 +227,58 @@ namespace Risca
             Grid.SetRow(rolagem, 2);
             raiz.Children.Add(rolagem);
 
-            // Seção "Riscadas", fechada por padrão
+            // Rodapé com as seções "Riscadas" e "Repetem", fechadas por padrão.
+            // Só uma fica aberta por vez.
             var rodape = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
-            alternadorRiscadas = new ToggleButton
+            var alternadores = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(-4, 0, 0, 0) };
+            alternadorRiscadas = new ToggleButton { Theme = Tema.Recurso<ControlTheme>("Alternador") };
+            alternadorRepetem = new ToggleButton
             {
                 Theme = Tema.Recurso<ControlTheme>("Alternador"),
-                HorizontalAlignment = HorizontalAlignment.Left,
-                Margin = new Thickness(-4, 0, 0, 0)
+                Margin = new Thickness(4, 0, 0, 0),
+                IsVisible = false // só aparece quando existe alguma tarefa que se repete
             };
+            ToolTip.SetTip(alternadorRepetem, "Tarefas que voltam sozinhas nos dias escolhidos");
+            alternadores.Children.Add(alternadorRiscadas);
+            alternadores.Children.Add(alternadorRepetem);
+
             listaRiscadas = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
-            areaRiscadas = new ScrollViewer
-            {
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                MaxHeight = 210,
-                Content = listaRiscadas,
-                Focusable = false,
-                IsVisible = false
-            };
+            areaRiscadas = AreaDoRodape(listaRiscadas);
+            listaRepetem = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
+            areaRepetem = AreaDoRodape(listaRepetem);
+
             alternadorRiscadas.IsCheckedChanged += delegate
             {
-                areaRiscadas.IsVisible = alternadorRiscadas.IsChecked == true;
+                bool aberta = alternadorRiscadas.IsChecked == true;
+                areaRiscadas.IsVisible = aberta;
+                if (aberta) alternadorRepetem.IsChecked = false;
+            };
+            alternadorRepetem.IsCheckedChanged += delegate
+            {
+                bool aberta = alternadorRepetem.IsChecked == true;
+                areaRepetem.IsVisible = aberta;
+                if (aberta) alternadorRiscadas.IsChecked = false;
             };
             rodape.Children.Add(new Border { Height = 1, Background = Tema.Borda, Margin = new Thickness(0, 0, 0, 8) });
-            rodape.Children.Add(alternadorRiscadas);
+            rodape.Children.Add(alternadores);
             rodape.Children.Add(areaRiscadas);
+            rodape.Children.Add(areaRepetem);
             Grid.SetRow(rodape, 3);
             raiz.Children.Add(rodape);
 
             return raiz;
+        }
+
+        static Control AreaDoRodape(StackPanel lista)
+        {
+            return new ScrollViewer
+            {
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                MaxHeight = 210,
+                Content = lista,
+                Focusable = false,
+                IsVisible = false
+            };
         }
 
         // Menu do botão direito no campo de texto, em português.
@@ -285,8 +320,15 @@ namespace Risca
         Button MontarBotaoPrazo()
         {
             var conteudoBotao = new StackPanel { Orientation = Orientation.Horizontal };
-            conteudoBotao.Children.Add(Icone(IconeCalendario, 8));
-            rotuloPrazo = new TextBlock { Text = "Prazo", VerticalAlignment = VerticalAlignment.Center };
+            iconePrazo = Icone(IconeCalendario, 8);
+            conteudoBotao.Children.Add(iconePrazo);
+            rotuloPrazo = new TextBlock
+            {
+                Text = "Prazo",
+                VerticalAlignment = VerticalAlignment.Center,
+                MaxWidth = 120, // repetições longas ("seg, ter, qui, sex") terminam em "…"
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
             conteudoBotao.Children.Add(rotuloPrazo);
 
             var botao = new Button
@@ -295,7 +337,7 @@ namespace Risca
                 Theme = Tema.Recurso<ControlTheme>("BotaoDiscreto"),
                 VerticalAlignment = VerticalAlignment.Stretch
             };
-            ToolTip.SetTip(botao, "Escolher prazo (opcional)");
+            ToolTip.SetTip(botao, DicaPrazoVazio);
             botao.Click += delegate
             {
                 // Evita reabrir no mesmo clique que acabou de fechar o calendário.
@@ -303,6 +345,7 @@ namespace Risca
                 var referencia = prazoEscolhido ?? DateTime.Today;
                 mesVisivel = new DateTime(referencia.Year, referencia.Month, 1);
                 MontarDias();
+                AtualizarSeletorRepeticao();
                 popupPrazo.IsOpen = true;
             };
             return botao;
@@ -316,7 +359,11 @@ namespace Risca
             var atalhos = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(-4, 0, 0, 10) };
             atalhos.Children.Add(BotaoAtalho("Hoje", delegate { EscolherPrazo(DateTime.Today); }));
             atalhos.Children.Add(BotaoAtalho("Amanhã", delegate { EscolherPrazo(DateTime.Today.AddDays(1)); }));
-            atalhos.Children.Add(BotaoAtalho("Sem prazo", delegate { EscolherPrazo(null); }));
+            atalhos.Children.Add(BotaoAtalho("Sem prazo", delegate
+            {
+                DefinirDias(null);
+                EscolherPrazo(null);
+            }));
             painel.Children.Add(atalhos);
 
             // Mês + setas
@@ -351,6 +398,8 @@ namespace Risca
 
             gradeDias = new UniformGrid { Columns = 7, Rows = 6 };
             painel.Children.Add(gradeDias);
+
+            MontarSeletorRepeticao(painel);
 
             var moldura = new Border
             {
@@ -445,8 +494,26 @@ namespace Risca
             campoTexto.Focus();
         }
 
+        const string DicaPrazoVazio = "Escolher prazo ou repetição (opcional)";
+
         void AtualizarBotaoPrazo()
         {
+            int[] dias = DiasEscolhidos();
+            if (dias != null)
+            {
+                string descricao = Repeticao.Descrever(dias);
+                iconePrazo.Data = Geometry.Parse(IconeRepetir);
+                rotuloPrazo.Text = descricao;
+                botaoPrazo.Foreground = corTexto;
+                string dica = "Repete: " + descricao;
+                if (prazoEscolhido.HasValue && prazoEscolhido.Value > DateTime.Today)
+                    dica += "\nA partir de " + Datas.Curta(prazoEscolhido.Value);
+                ToolTip.SetTip(botaoPrazo, dica);
+                return;
+            }
+
+            iconePrazo.Data = Geometry.Parse(IconeCalendario);
+            ToolTip.SetTip(botaoPrazo, DicaPrazoVazio);
             if (prazoEscolhido.HasValue)
             {
                 string texto;
@@ -462,12 +529,115 @@ namespace Risca
             }
         }
 
+        // ---------- Seletor de repetição (no rodapé do calendário) ----------
+
+        void MontarSeletorRepeticao(StackPanel painel)
+        {
+            painel.Children.Add(new Border { Height = 1, Background = Tema.Borda, Margin = new Thickness(0, 10, 0, 10) });
+
+            var linha = new Grid { Margin = new Thickness(0, 0, 0, 6) };
+            linha.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
+            linha.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+            linha.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+            linha.Children.Add(new TextBlock
+            {
+                Text = "Repetir",
+                FontWeight = FontWeight.SemiBold,
+                Foreground = corTexto,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(4, 0, 0, 0)
+            });
+
+            // Clicar de novo num atalho já escolhido desfaz a repetição.
+            botaoTodoDia = BotaoAtalho("Todo dia", delegate
+            {
+                DefinirDias(Repeticao.Igual(DiasEscolhidos(), Repeticao.TodoDia) ? null : Repeticao.TodoDia);
+            });
+            Grid.SetColumn(botaoTodoDia, 1);
+            linha.Children.Add(botaoTodoDia);
+
+            botaoDiasUteis = BotaoAtalho("Dias úteis", delegate
+            {
+                DefinirDias(Repeticao.Igual(DiasEscolhidos(), Repeticao.DiasUteis) ? null : Repeticao.DiasUteis);
+            });
+            botaoDiasUteis.Margin = new Thickness(0);
+            // Espaçamento fixo: assim o botão não muda de largura ao ficar branco.
+            botaoTodoDia.Padding = new Thickness(10, 0);
+            botaoDiasUteis.Padding = new Thickness(10, 0);
+            Grid.SetColumn(botaoDiasUteis, 2);
+            linha.Children.Add(botaoDiasUteis);
+            painel.Children.Add(linha);
+
+            // Um botão por dia da semana, para escolher dias soltos (ex.: seg, qua, sex).
+            var semana = new UniformGrid { Columns = 7 };
+            string[] letras = { "D", "S", "T", "Q", "Q", "S", "S" };
+            for (int i = 0; i < 7; i++)
+            {
+                int dia = i;
+                var botao = new Button
+                {
+                    Content = letras[i],
+                    Height = 30,
+                    Margin = new Thickness(1),
+                    Padding = new Thickness(0),
+                    FontSize = 12,
+                    HorizontalAlignment = HorizontalAlignment.Stretch
+                };
+                ToolTip.SetTip(botao, Maiuscula(Datas.NomeDoDia(dia)));
+                botao.Click += delegate
+                {
+                    diasEscolhidos[dia] = !diasEscolhidos[dia];
+                    AoMudarRepeticao();
+                };
+                botoesDiaDaSemana[i] = botao;
+                semana.Children.Add(botao);
+            }
+            painel.Children.Add(semana);
+
+            AtualizarSeletorRepeticao();
+        }
+
+        // Dias marcados no seletor, ou null se a tarefa não vai se repetir.
+        int[] DiasEscolhidos()
+        {
+            return Repeticao.Normalizar(Enumerable.Range(0, 7).Where(d => diasEscolhidos[d]));
+        }
+
+        void DefinirDias(int[] dias)
+        {
+            for (int d = 0; d < 7; d++) diasEscolhidos[d] = dias != null && Array.IndexOf(dias, d) >= 0;
+            AoMudarRepeticao();
+        }
+
+        void AoMudarRepeticao()
+        {
+            AtualizarSeletorRepeticao();
+            AtualizarBotaoPrazo();
+        }
+
+        // Pinta de branco o que está escolhido.
+        void AtualizarSeletorRepeticao()
+        {
+            var principal = Tema.Recurso<ControlTheme>("BotaoPrincipal");
+            var discreto = Tema.Recurso<ControlTheme>("BotaoDiscreto");
+            int[] dias = DiasEscolhidos();
+            botaoTodoDia.Theme = Repeticao.Igual(dias, Repeticao.TodoDia) ? principal : discreto;
+            botaoDiasUteis.Theme = Repeticao.Igual(dias, Repeticao.DiasUteis) ? principal : discreto;
+            for (int d = 0; d < 7; d++) botoesDiaDaSemana[d].Theme = diasEscolhidos[d] ? principal : discreto;
+        }
+
+        static string Maiuscula(string texto)
+        {
+            return char.ToUpperInvariant(texto[0]) + texto.Substring(1);
+        }
+
         // ---------- Listas ----------
 
         void Atualizar()
         {
+            // Uma tarefa que se repete só aparece nas pendentes a partir do dia em que deve ser feita.
             var pendentes = tarefas
-                .Where(t => !t.Concluida)
+                .Where(t => !t.Concluida && (!t.Recorrente || t.Prazo.Value.Date <= DateTime.Today))
                 .OrderBy(t => t.Prazo.HasValue ? 0 : 1)
                 .ThenBy(t => t.Prazo)
                 .ThenBy(t => t.CriadaEm)
@@ -508,6 +678,17 @@ namespace Risca
             }
 
             alternadorRiscadas.Content = "Riscadas  ·  " + riscadas.Count;
+
+            listaRepetem.Children.Clear();
+            var repetem = tarefas
+                .Where(t => t.Recorrente && !t.Concluida)
+                .OrderBy(t => t.Prazo)
+                .ThenBy(t => t.CriadaEm)
+                .ToList();
+            foreach (var t in repetem) listaRepetem.Children.Add(LinhaRepete(t));
+            alternadorRepetem.Content = "Repetem  ·  " + repetem.Count;
+            alternadorRepetem.IsVisible = repetem.Count > 0;
+            if (repetem.Count == 0) alternadorRepetem.IsChecked = false;
         }
 
         Control LinhaPendente(Tarefa t)
@@ -525,6 +706,18 @@ namespace Risca
                 string descricao;
                 IBrush cor, fundo;
                 DescreverPrazo(t.Prazo.Value, out descricao, out cor, out fundo);
+                // A cor vale para o texto e para o ícone de repetição.
+                var dentro = new StackPanel { Orientation = Orientation.Horizontal };
+                dentro.SetValue(TextElement.ForegroundProperty, cor);
+                if (t.Recorrente)
+                {
+                    var icone = Icone(IconeRepetir, 5);
+                    icone.Width = 10;
+                    icone.Height = 10;
+                    icone.Stretch = Stretch.Uniform;
+                    dentro.Children.Add(icone);
+                }
+                dentro.Children.Add(new TextBlock { Text = descricao, FontSize = 12 });
                 var etiqueta = new Border
                 {
                     Background = fundo,
@@ -532,8 +725,9 @@ namespace Risca
                     Padding = new Thickness(8, 2, 8, 3),
                     Margin = new Thickness(12, 0, 0, 0),
                     VerticalAlignment = VerticalAlignment.Top,
-                    Child = new TextBlock { Text = descricao, Foreground = cor, FontSize = 12 }
+                    Child = dentro
                 };
+                if (t.Recorrente) ToolTip.SetTip(etiqueta, "Repete: " + Repeticao.Descrever(t.Repete));
                 Grid.SetColumn(etiqueta, 1);
                 grade.Children.Add(etiqueta);
             }
@@ -547,7 +741,7 @@ namespace Risca
                 caixa.IsHitTestVisible = false;
                 Depois(350, delegate
                 {
-                    t.ConcluidaEm = DateTime.Now;
+                    Riscar(t);
                     Salvar();
                     Atualizar();
                 });
@@ -591,7 +785,7 @@ namespace Risca
                 if (caixa.IsChecked == true) return;
                 Depois(1, delegate
                 {
-                    t.ConcluidaEm = null;
+                    Desriscar(t);
                     Salvar();
                     Atualizar();
                 });
@@ -607,9 +801,72 @@ namespace Risca
             };
         }
 
+        // Linha da seção "Repetem": a tarefa, os dias em que se repete e, na dica, quando ela volta.
+        Control LinhaRepete(Tarefa t)
+        {
+            var grade = new Grid();
+            grade.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+            grade.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
+            grade.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+
+            // Ícone no lugar da caixinha, do mesmo tamanho, para alinhar com as outras listas.
+            var icone = Icone(IconeRepetir, 0);
+            icone.Width = 14;
+            icone.Height = 14;
+            icone.Stretch = Stretch.Uniform;
+            icone.Margin = new Thickness(2, 3, 2, 0);
+            icone.VerticalAlignment = VerticalAlignment.Top;
+            icone.SetValue(TextElement.ForegroundProperty, corSuave);
+            grade.Children.Add(icone);
+
+            var texto = new TextBlock
+            {
+                Text = t.Texto,
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = corTexto,
+                Margin = new Thickness(12, 0, 0, 0)
+            };
+            Grid.SetColumn(texto, 1);
+            grade.Children.Add(texto);
+
+            var dias = new TextBlock
+            {
+                Text = Repeticao.Descrever(t.Repete),
+                Foreground = corSuave,
+                FontSize = 12,
+                Margin = new Thickness(12, 1, 0, 0),
+                VerticalAlignment = VerticalAlignment.Top
+            };
+            Grid.SetColumn(dias, 2);
+            grade.Children.Add(dias);
+
+            var linha = new Border
+            {
+                Background = Brushes.Transparent,
+                Padding = new Thickness(10, 6, 10, 6),
+                CornerRadius = new CornerRadius(8),
+                Child = grade,
+                ContextMenu = MenuDaTarefa(t)
+            };
+            ToolTip.SetTip(linha, QuandoVolta(t.Prazo.Value) + "\nBotão direito: parar de repetir ou excluir");
+            return linha;
+        }
+
+        // "Volta às pendentes na segunda-feira, 21/12"
+        static string QuandoVolta(DateTime prazo)
+        {
+            int dias = (prazo.Date - DateTime.Today).Days;
+            if (dias <= 0) return "Está nas pendentes";
+            if (dias == 1) return "Volta às pendentes amanhã";
+            var semana = prazo.DayOfWeek;
+            string artigo = semana == DayOfWeek.Saturday || semana == DayOfWeek.Sunday ? "no " : "na ";
+            return "Volta às pendentes " + artigo + Datas.NomeDoDia((int)semana) + ", " + Datas.Curta(prazo);
+        }
+
         ContextMenu MenuDaTarefa(Tarefa t)
         {
             var menu = new ContextMenu();
+            if (t.Recorrente) menu.Items.Add(ItemDeMenu("Parar de repetir", delegate { PararDeRepetir(t); }));
             menu.Items.Add(ItemDeMenu("Excluir tarefa", delegate { Excluir(t); }));
             return menu;
         }
@@ -636,26 +893,92 @@ namespace Risca
                 return;
             }
 
+            int[] dias = DiasEscolhidos();
+            DateTime? prazo = prazoEscolhido;
+            if (dias != null)
+            {
+                // O prazo escolhido (se houver) é o dia a partir do qual a tarefa começa a se repetir.
+                DateTime inicio = prazoEscolhido.HasValue && prazoEscolhido.Value > DateTime.Today
+                    ? prazoEscolhido.Value : DateTime.Today;
+                prazo = Repeticao.Proxima(dias, inicio);
+            }
+
             tarefas.Add(new Tarefa
             {
                 Id = Guid.NewGuid().ToString("N"),
                 Texto = texto,
-                Prazo = prazoEscolhido,
-                CriadaEm = DateTime.Now
+                Prazo = prazo,
+                CriadaEm = DateTime.Now,
+                Repete = dias
             });
             Salvar();
 
             campoTexto.Clear();
             prazoEscolhido = null;
-            AtualizarBotaoPrazo();
+            DefinirDias(null);
+            Atualizar();
+            // Se ela só aparece num dia mais adiante, mostra onde foi parar.
+            if (dias != null && prazo.Value > DateTime.Today) alternadorRepetem.IsChecked = true;
+            campoTexto.Focus();
+        }
+
+        // Numa tarefa comum, marca como feita. Numa que se repete, guarda uma cópia
+        // riscada e passa a tarefa para o próximo dia em que ela se repete.
+        void Riscar(Tarefa t)
+        {
+            if (!t.Recorrente)
+            {
+                t.ConcluidaEm = DateTime.Now;
+                return;
+            }
+
+            tarefas.Add(new Tarefa
+            {
+                Id = Guid.NewGuid().ToString("N"),
+                Texto = t.Texto,
+                Prazo = t.Prazo,
+                CriadaEm = DateTime.Now,
+                ConcluidaEm = DateTime.Now,
+                RepeticaoDe = t.Id
+            });
+
+            // Os dias que ficaram para trás sem ser feitos não se acumulam: a próxima vez
+            // é o dia seguinte ao riscado ou, se ele já passou, a partir de hoje.
+            DateTime seguinte = t.Prazo.Value.Date.AddDays(1);
+            if (seguinte < DateTime.Today) seguinte = DateTime.Today;
+            t.Prazo = Repeticao.Proxima(t.Repete, seguinte);
+        }
+
+        // Desfaz o "riscar". Se a tarefa saiu de uma que se repete, a de origem volta
+        // para o dia que tinha sido riscado.
+        void Desriscar(Tarefa t)
+        {
+            var origem = t.RepeticaoDe == null ? null
+                : tarefas.FirstOrDefault(o => o.Id == t.RepeticaoDe && o.Recorrente && !o.Concluida);
+            if (origem != null && t.Prazo.HasValue)
+            {
+                if (t.Prazo.Value.Date < origem.Prazo.Value) origem.Prazo = t.Prazo.Value.Date;
+                tarefas.Remove(t);
+                return;
+            }
+            t.ConcluidaEm = null;
+            t.RepeticaoDe = null;
+        }
+
+        // A tarefa fica como uma tarefa comum, com o prazo da próxima vez que viria.
+        void PararDeRepetir(Tarefa t)
+        {
+            t.Repete = null;
+            Salvar();
             Atualizar();
             campoTexto.Focus();
         }
 
         async void Excluir(Tarefa t)
         {
-            bool confirmou = await Dialogo.Confirmar(camada, conteudo,
-                "Excluir \"" + t.Texto + "\"?\nIsso não pode ser desfeito.", "Excluir");
+            string mensagem = "Excluir \"" + t.Texto + "\"?\n" +
+                (t.Recorrente ? "Ela deixa de se repetir. " : "") + "Isso não pode ser desfeito.";
+            bool confirmou = await Dialogo.Confirmar(camada, conteudo, mensagem, "Excluir");
             if (confirmou)
             {
                 tarefas.Remove(t);
@@ -672,6 +995,12 @@ namespace Risca
             try
             {
                 tarefas = Armazenamento.Carregar();
+                // Arruma dados estranhos (arquivo editado à mão, por exemplo).
+                foreach (var t in tarefas)
+                {
+                    t.Repete = Repeticao.Normalizar(t.Repete);
+                    if (t.Recorrente && !t.Prazo.HasValue) t.Prazo = Repeticao.Proxima(t.Repete, DateTime.Today);
+                }
             }
             catch (Exception)
             {

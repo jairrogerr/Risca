@@ -16,7 +16,15 @@ namespace Risca
         [DataMember(Order = 4)] public DateTime CriadaEm { get; set; }
         [DataMember(Order = 5)] public DateTime? ConcluidaEm { get; set; }
 
+        // Dias da semana em que a tarefa se repete (0 = domingo ... 6 = sábado).
+        // Numa tarefa que se repete, o Prazo é sempre o próximo dia em que ela deve ser feita.
+        [DataMember(Order = 6, EmitDefaultValue = false)] public int[] Repete { get; set; }
+
+        // Numa tarefa riscada que saiu de uma que se repete: o Id da tarefa de origem.
+        [DataMember(Order = 7, EmitDefaultValue = false)] public string RepeticaoDe { get; set; }
+
         public bool Concluida { get { return ConcluidaEm.HasValue; } }
+        public bool Recorrente { get { return Repete != null && Repete.Length > 0; } }
     }
 
     // Guarda as tarefas num arquivo JSON na pasta do usuário:

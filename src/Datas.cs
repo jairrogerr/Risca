@@ -38,6 +38,18 @@ namespace Risca
             return DiasCurtos[(int)data.DayOfWeek] + ", " + DiaMes(data);
         }
 
+        // "segunda-feira" (0 = domingo ... 6 = sábado)
+        public static string NomeDoDia(int dia)
+        {
+            return Dias[dia];
+        }
+
+        // "seg" (0 = domingo ... 6 = sábado)
+        public static string NomeCurto(int dia)
+        {
+            return DiasCurtos[dia];
+        }
+
         // "04/12"
         public static string DiaMes(DateTime data)
         {

@@ -13,6 +13,8 @@
 ## O que ele faz
 
 - Cria tarefas, com prazo opcional.
+- Tarefas que se repetem: todo dia, só nos dias úteis ou nos dias da semana que você escolher.
+  Elas voltam sozinhas para a lista no dia certo.
 - Mostra as tarefas com prazo primeiro, da mais urgente para a menos urgente
   (vermelho = atrasada, amarelo = vence hoje).
 - Ao marcar a caixinha, a tarefa é riscada e vai para a seção **Riscadas**,
@@ -35,6 +37,14 @@ em **Assets**, baixe o arquivo do seu sistema:
 - Digite a tarefa e aperte **Enter** (ou clique em **Adicionar**).
 - Para definir um prazo, clique em **Prazo**: escolha um dia no calendário ou use
   os atalhos **Hoje**, **Amanhã** e **Sem prazo**.
+- Para uma tarefa que se repete, clique em **Prazo** e, embaixo do calendário, em **Repetir**:
+  escolha **Todo dia**, **Dias úteis** (segunda a sexta) ou marque os dias soltos (D S T Q Q S S).
+  Se escolher também um dia no calendário, ela começa a se repetir a partir dele.
+- Ao riscar uma tarefa que se repete, ela vai para **Riscadas** e some da lista até o próximo
+  dia em que se repete. Se um dia passar sem ela ser feita, ela fica como atrasada, uma vez só
+  (não acumula uma por dia).
+- Todas as tarefas que se repetem ficam na seção **Repetem**, no rodapé. Ali, com o botão direito,
+  dá para **Parar de repetir** ou **Excluir tarefa**.
 - Para voltar uma tarefa às pendentes, abra **Riscadas** e desmarque a caixinha.
 - Para apagar uma tarefa criada por engano: botão direito sobre ela → **Excluir tarefa**.
 
@@ -85,6 +95,7 @@ Os dois geram as duas versões na pasta `publicar`:
 | `src/JanelaPrincipal.cs` | A janela, as listas e o calendário de prazo |
 | `src/Dialogo.cs` | Caixa de confirmação no estilo do app |
 | `src/Tarefa.cs` | A tarefa e a gravação no arquivo |
+| `src/Repeticao.cs` | Regras das tarefas que se repetem (próximo dia, nomes como "Dias úteis") |
 | `src/Datas.cs` | Nomes de dias e meses em português |
 | `src/InstanciaUnica.cs` | Impede abrir duas janelas do Risca ao mesmo tempo |
 | `src/Risca.csproj` | Projeto (.NET 10 + Avalonia) |
